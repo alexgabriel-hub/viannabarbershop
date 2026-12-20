@@ -81,6 +81,11 @@ h2{font-family:var(--font-display);font-weight:700;font-size:1.7rem;text-transfo
 .cd[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 .links{display:flex;gap:10px;flex-wrap:wrap}
 .links .btn{flex:1 1 200px}
+/* Modal de agendamento */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal .box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px}
+.modal h3{margin:0;font-family:var(--font-display);font-size:1.5rem;text-transform:uppercase}
+.modal .row{display:flex;gap:10px;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -91,6 +96,7 @@ h2{font-family:var(--font-display);font-weight:700;font-size:1.7rem;text-transfo
 "use strict";
 var WD=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
 var WDS=['dom','seg','ter','qua','qui','sex','sáb'];
+var MO=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 var pad=function(n){return String(n).padStart(2,'0')};
 var key=function(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 var toMin=function(t){var p=String(t||'0:0').split(':');return (+p[0]||0)*60+(+p[1]||0)};
@@ -112,13 +118,14 @@ var DEFAULTS={
     {id:'s1',name:'Corte',price:10,min:40,desc:'Máquina e tesoura, com acabamento.'},
     {id:'s2',name:'Barba',price:30,min:30,desc:'Toalha quente e navalha.'},
     {id:'s3',name:'Corte e barba',price:65,min:60,desc:'Os dois serviços no mesmo horário.'},
-    {id:'s4',name:'Sobrancelha',price:3,min:15,desc:''}
+    {id:'s4',name:'Sobrancelha',price:3,min:15,desc:''},
+    {id:'s5',name:'Corte e sobrancelha',price:13,min:55,desc:'Corte completo + sobrancelha.'}
   ],
   gallery:[],
   taken:{}
 };
 
-var STORAGE_KEY='vianna_barber_shop_v1';
+var STORAGE_KEY='vianna_barber_shop_v2';
 var state=null;
 
 function load(){
@@ -139,6 +146,7 @@ load();
 var isEdit = location.hash === '#ajustes';
 var currentTab = isEdit ? 'ajustes' : 'agenda';
 var selectedDay = key(new Date());
+var bookingModal = null;
 
 function render(){
   var s=state.shop;
@@ -160,13 +168,30 @@ function render(){
     '<header class="top wrap"><div class="brand"><div><h1>'+esc(s.name)+'</h1><p class="addr">'+esc(s.address)+'</p></div></div>'+
     '<nav class="tabs">'+tabsHtml+'</nav></header>'+
     '<main class="wrap">'+body+'</main>'+
-    (currentTab==='ajustes'?'<div class="savebar"><span>Modo edição</span><button class="btn" id="savebtn">Salvar</button></div>':'');
+    (currentTab==='ajustes'?'<div class="savebar"><span>Modo edição</span><button class="btn" id="savebtn">Salvar</button></div>':'')+
+    (bookingModal?renderBookingModal():'');
 
   document.querySelectorAll('nav.tabs a').forEach(function(a){
-    a.onclick=function(){ currentTab=a.getAttribute('data-tab'); render(); };
+    a.onclick=function(){ currentTab=a.getAttribute('data-tab'); bookingModal=null; render(); };
   });
   var sb=document.getElementById('savebtn');
   if(sb) sb.onclick=function(){ save(); alert('Alterações salvas neste dispositivo.'); };
+}
+
+function renderBookingModal(){
+  var m=bookingModal;
+  var opts=state.services.map(function(sv){
+    return '<option value="'+esc(sv.id)+'">'+esc(sv.name)+' — '+brl(sv.price)+'</option>';
+  }).join('');
+  return '<div class="modal" id="bookingModal"><div class="box">'+
+    '<h3>Agendar</h3>'+
+    '<p class="small">'+esc(m.day)+' às '+esc(m.time)+'</p>'+
+    '<div class="field"><label>Seu nome</label><input id="bk-name" placeholder="Digite seu nome"></div>'+
+    '<div class="field"><label>Serviço</label><select id="bk-service">'+opts+'</select></div>'+
+    '<div class="row">'+
+    '<button class="btn alt" id="bk-cancel">Cancelar</button>'+
+    '<button class="btn" id="bk-send">Enviar no WhatsApp</button>'+
+    '</div></div></div>';
 }
 
 function renderAgenda(){
@@ -310,16 +335,34 @@ function bindAjustes(){
 
 function bindGlobal(){
   document.querySelectorAll('.day').forEach(function(b){
-    b.onclick=function(){ selectedDay=b.getAttribute('data-day'); render(); };
+    b.onclick=function(){ selectedDay=b.getAttribute('data-day'); bookingModal=null; render(); };
   });
   document.querySelectorAll('.slot:not(.taken)').forEach(function(b){
     b.onclick=function(){
       var t=b.getAttribute('data-slot');
-      var wa=state.shop.whatsapp.replace(/\D/g,'');
-      var msg='Olá! Gostaria de agendar às '+t+' do dia '+selectedDay+'.';
-      window.open('https://wa.me/'+wa+'?text='+encodeURIComponent(msg),'_blank');
+      bookingModal={day:selectedDay,time:t};
+      render();
     };
   });
+  var modal=document.getElementById('bookingModal');
+  if(modal){
+    var cancel=document.getElementById('bk-cancel');
+    if(cancel) cancel.onclick=function(){ bookingModal=null; render(); };
+    var send=document.getElementById('bk-send');
+    if(send) send.onclick=function(){
+      var name=document.getElementById('bk-name').value.trim();
+      var svcId=document.getElementById('bk-service').value;
+      if(!name){ alert('Digite seu nome.'); return; }
+      var svc=state.services.filter(function(s){return s.id===svcId})[0]||{name:'Serviço'};
+      var wa=state.shop.whatsapp.replace(/\D/g,'');
+      var d=new Date(bookingModal.day+'T00:00:00');
+      var dataStr=d.getDate()+' de '+MO[d.getMonth()]+' de '+d.getFullYear();
+      var msg='Olá! Meu nome é '+name+'. Gostaria de agendar '+svc.name+' no dia '+dataStr+' às '+bookingModal.time+'.';
+      window.open('https://wa.me/'+wa+'?text='+encodeURIComponent(msg),'_blank');
+      bookingModal=null;
+      render();
+    };
+  }
 }
 
 var _render=render;
