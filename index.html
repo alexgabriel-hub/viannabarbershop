@@ -81,7 +81,6 @@ h2{font-family:var(--font-display);font-weight:700;font-size:1.7rem;text-transfo
 .cd[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 .links{display:flex;gap:10px;flex-wrap:wrap}
 .links .btn{flex:1 1 200px}
-/* Modal de agendamento */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
 .modal .box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px}
 .modal h3{margin:0;font-family:var(--font-display);font-size:1.5rem;text-transform:uppercase}
@@ -125,7 +124,7 @@ var DEFAULTS={
   taken:{}
 };
 
-var STORAGE_KEY='vianna_barber_shop_v2';
+var STORAGE_KEY='vianna_barber_shop_v3';
 var state=null;
 
 function load(){
@@ -146,6 +145,7 @@ load();
 var isEdit = location.hash === '#ajustes';
 var currentTab = isEdit ? 'ajustes' : 'agenda';
 var selectedDay = key(new Date());
+var calMonth = new Date(); calMonth.setDate(1);
 var bookingModal = null;
 
 function render(){
@@ -198,6 +198,8 @@ function renderAgenda(){
   var d=new Date(selectedDay+'T00:00:00');
   var wd=d.getDay();
   var isOpen=state.shop.days.indexOf(wd)>=0;
+
+  // fileira de dias
   var daysHtml='';
   for(var i=0;i<7;i++){
     var dt=new Date(); dt.setDate(dt.getDate()+i);
@@ -205,6 +207,41 @@ function renderAgenda(){
     var off=state.shop.days.indexOf(w)<0;
     daysHtml+='<button class="day'+(off?' off':'')+'" data-day="'+k+'" aria-pressed="'+(k===selectedDay)+'"><span class="w">'+WDS[w]+'</span><span class="n">'+dt.getDate()+'</span></button>';
   }
+
+  // calendário do mês
+  var y=calMonth.getFullYear(), mo=calMonth.getMonth();
+  var first=new Date(y,mo,1);
+  var startWeek=first.getDay();
+  var lastDay=new Date(y,mo+1,0).getDate();
+  var todayK=key(new Date());
+  var cells='';
+  for(var s=0;s<startWeek;s++) cells+='<div></div>';
+  for(var dn=1;dn<=lastDay;dn++){
+    var dd=new Date(y,mo,dn);
+    var kk=key(dd);
+    var dayW=dd.getDay();
+    var open=state.shop.days.indexOf(dayW)>=0;
+    var cnt=0;
+    if(open){
+      var st=toMin(state.shop.open), en=toMin(state.shop.close), sp=+state.shop.slot||45;
+      var lS=state.shop.lunchStart?toMin(state.shop.lunchStart):null;
+      var lE=state.shop.lunchEnd?toMin(state.shop.lunchEnd):null;
+      for(var m=st;m+sp<=en;m+=sp){
+        if(lS!=null&&lE!=null&&m>=lS&&m<lE) continue;
+        if(!state.taken[kk+'_'+fromMin(m)]) cnt++;
+      }
+    }
+    cells+='<button class="cd'+(kk===todayK?' today':'')+'" data-day="'+kk+'"'+(open?'':' disabled')+' aria-pressed="'+(kk===selectedDay)+'">'+
+      '<span class="dn">'+dn+'</span><span class="dc">'+(open?(cnt?cnt+' livre'+(cnt>1?'s':''):'cheio'):'fechado')+'</span></button>';
+  }
+  var wdHtml='<div class="calgrid wd">'+WDS.map(function(w){return '<span>'+w[0].toUpperCase()+'</span>'}).join('')+'</div>';
+  var calHtml='<div class="cal">'+
+    '<div class="calhead">'+
+    '<button class="nav" id="cal-prev"'+(y<=new Date().getFullYear()&&mo<=new Date().getMonth()?' disabled':'')+'>‹</button>'+
+    '<strong>'+MO[mo]+' '+y+'</strong>'+
+    '<button class="nav" id="cal-next"'+(y>=2030&&mo>=11?' disabled':'')+'>›</button>'+
+    '</div>'+wdHtml+'<div class="calgrid">'+cells+'</div></div>';
+
   var slots='';
   if(isOpen){
     var start=toMin(state.shop.open), end=toMin(state.shop.close), step=+state.shop.slot||45;
@@ -220,8 +257,11 @@ function renderAgenda(){
   } else {
     slots='<p class="sub">Fechado neste dia.</p>';
   }
+  var selDate=new Date(selectedDay+'T00:00:00');
   return '<section><h2>Agenda</h2><p class="sub">Escolha um dia e um horário livre.</p>'+
+    calHtml+
     '<div class="days">'+daysHtml+'</div>'+
+    '<div class="sub" style="margin-top:6px">'+WD[selDate.getDay()]+', '+selDate.getDate()+' de '+MO[selDate.getMonth()]+'</div>'+
     '<div class="slots">'+slots+'</div></section>';
 }
 
@@ -334,9 +374,30 @@ function bindAjustes(){
 }
 
 function bindGlobal(){
-  document.querySelectorAll('.day').forEach(function(b){
-    b.onclick=function(){ selectedDay=b.getAttribute('data-day'); bookingModal=null; render(); };
+  // calendário
+  var prev=document.getElementById('cal-prev');
+  if(prev) prev.onclick=function(){ calMonth.setMonth(calMonth.getMonth()-1); render(); };
+  var next=document.getElementById('cal-next');
+  if(next) next.onclick=function(){ calMonth.setMonth(calMonth.getMonth()+1); render(); };
+  document.querySelectorAll('.cd').forEach(function(b){
+    b.onclick=function(){
+      var k=b.getAttribute('data-day');
+      selectedDay=k;
+      var dd=new Date(k+'T00:00:00');
+      calMonth=new Date(dd.getFullYear(),dd.getMonth(),1);
+      bookingModal=null; render();
+    };
   });
+  // fileira de dias
+  document.querySelectorAll('.day').forEach(function(b){
+    b.onclick=function(){
+      selectedDay=b.getAttribute('data-day');
+      var dd=new Date(selectedDay+'T00:00:00');
+      calMonth=new Date(dd.getFullYear(),dd.getMonth(),1);
+      bookingModal=null; render();
+    };
+  });
+  // horários
   document.querySelectorAll('.slot:not(.taken)').forEach(function(b){
     b.onclick=function(){
       var t=b.getAttribute('data-slot');
@@ -344,6 +405,7 @@ function bindGlobal(){
       render();
     };
   });
+  // modal
   var modal=document.getElementById('bookingModal');
   if(modal){
     var cancel=document.getElementById('bk-cancel');
