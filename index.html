@@ -403,4 +403,77 @@ function bindAjustes(){
     if(url){ state.gallery.push(url); render(); bindAjustes(); }
   };
   document.querySelectorAll('[data-rm]').forEach(function(b){
-    b.onclick=function(){ state.gallery.splice(+b.getAttribute('data-rm
+    b.onclick=function(){ state.gallery.splice(+b.getAttribute('data-rm'),1); render(); };
+  });
+  document.querySelectorAll('[data-freetaken]').forEach(function(b){
+    b.onclick=function(){
+      const k=b.getAttribute('data-freetaken');
+      remove(ref(db,'taken/'+k)).then(render);
+    };
+  });
+}
+
+function bindGlobal(){
+  var prev=document.getElementById('cal-prev');
+  if(prev) prev.onclick=function(){ calMonth.setMonth(calMonth.getMonth()-1); render(); };
+  var next=document.getElementById('cal-next');
+  if(next) next.onclick=function(){ calMonth.setMonth(calMonth.getMonth()+1); render(); };
+  document.querySelectorAll('.cd').forEach(function(b){
+    b.onclick=function(){
+      var k=b.getAttribute('data-day');
+      selectedDay=k;
+      var dd=new Date(k+'T00:00:00');
+      calMonth=new Date(dd.getFullYear(),dd.getMonth(),1);
+      bookingModal=null; render();
+    };
+  });
+  document.querySelectorAll('.day').forEach(function(b){
+    b.onclick=function(){
+      selectedDay=b.getAttribute('data-day');
+      var dd=new Date(selectedDay+'T00:00:00');
+      calMonth=new Date(dd.getFullYear(),dd.getMonth(),1);
+      bookingModal=null; render();
+    };
+  });
+  document.querySelectorAll('.slot:not(.taken)').forEach(function(b){
+    b.onclick=function(){
+      var t=b.getAttribute('data-slot');
+      bookingModal={day:selectedDay,time:t};
+      render();
+    };
+  });
+  var modal=document.getElementById('bookingModal');
+  if(modal){
+    var cancel=document.getElementById('bk-cancel');
+    if(cancel) cancel.onclick=function(){ bookingModal=null; render(); };
+    var send=document.getElementById('bk-send');
+    if(send) send.onclick=function(){
+      var name=document.getElementById('bk-name').value.trim();
+      var svcId=document.getElementById('bk-service').value;
+      if(!name){ alert('Digite seu nome.'); return; }
+      var svc=state.services.filter(function(s){return s.id===svcId})[0]||{name:'Serviço'};
+      var wa=state.shop.whatsapp.replace(/\D/g,'');
+      var d=new Date(bookingModal.day+'T00:00:00');
+      var dataStr=d.getDate()+' de '+MO[d.getMonth()]+' de '+d.getFullYear();
+      var msg='Olá! Meu nome é '+name+'. Gostaria de agendar '+svc.name+' no dia '+dataStr+' às '+bookingModal.time+'.';
+      const kk=bookingModal.day+'_'+bookingModal.time;
+      set(ref(db,'taken/'+kk), {name:name, service:svc.name, time:bookingModal.time, day:bookingModal.day});
+      window.open('https://wa.me/'+wa+'?text='+encodeURIComponent(msg),'_blank');
+      bookingModal=null;
+      render();
+    };
+  }
+}
+
+var _render=render;
+render=function(){ _render(); bindGlobal(); bindAjustes(); };
+render();
+
+window.addEventListener('hashchange',function(){
+  isEdit = location.hash === '#ajustes';
+  currentTab = isEdit ? 'ajustes' : 'agenda';
+  render();
+});
+</script>
+</body>
+</html>
