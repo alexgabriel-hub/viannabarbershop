@@ -90,9 +90,22 @@ h2{font-family:var(--font-display);font-weight:700;font-size:1.7rem;text-transfo
 <body>
 <div class="pole"></div>
 <div id="root"></div>
-<script>
-(function(){
-"use strict";
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getDatabase, ref, onValue, set, update, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDExSK6IiK5p8qR-A9h0qBE1NNVLZWx674",
+  authDomain: "vianna-barber.firebaseapp.com",
+  databaseURL: "https://vianna-barber-default-rtdb.firebaseio.com",
+  projectId: "vianna-barber",
+  storageBucket: "vianna-barber.firebasestorage.app",
+  messagingSenderId: "463455595850",
+  appId: "1:463455595850:web:6e6cc5096c6d21a2a465b3"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
 var WD=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
 var WDS=['dom','seg','ter','qua','qui','sex','sáb'];
 var MO=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -124,23 +137,34 @@ var DEFAULTS={
   taken:{}
 };
 
-var STORAGE_KEY='vianna_barber_shop_v3';
-var state=null;
+let state = JSON.parse(JSON.stringify(DEFAULTS));
+let loaded = false;
 
-function load(){
-  try{
-    var raw=localStorage.getItem(STORAGE_KEY);
-    if(raw){ state=JSON.parse(raw); }
-  }catch(e){}
-  if(!state||!state.shop){ state=JSON.parse(JSON.stringify(DEFAULTS)); }
-  state.shop=Object.assign({},DEFAULTS.shop,state.shop);
-  state.gallery=state.gallery||[];
-  state.taken=state.taken||{};
-}
-function save(){
-  try{ localStorage.setItem(STORAGE_KEY,JSON.stringify(state)); }catch(e){}
-}
-load();
+const shopRef = ref(db,'shop');
+const servicesRef = ref(db,'services');
+const galleryRef = ref(db,'gallery');
+const takenRef = ref(db,'taken');
+
+onValue(shopRef, snap=>{
+  const v=snap.val();
+  if(v) state.shop=Object.assign({},DEFAULTS.shop,v);
+  loaded=true; render();
+});
+onValue(servicesRef, snap=>{
+  const v=snap.val();
+  if(v){ state.services=Array.isArray(v)?v:Object.values(v); }
+  render();
+});
+onValue(galleryRef, snap=>{
+  const v=snap.val();
+  state.gallery=v?(Array.isArray(v)?v:Object.values(v)):[];
+  render();
+});
+onValue(takenRef, snap=>{
+  const v=snap.val();
+  state.taken=v||{};
+  render();
+});
 
 var isEdit = location.hash === '#ajustes';
 var currentTab = isEdit ? 'ajustes' : 'agenda';
@@ -175,7 +199,12 @@ function render(){
     a.onclick=function(){ currentTab=a.getAttribute('data-tab'); bookingModal=null; render(); };
   });
   var sb=document.getElementById('savebtn');
-  if(sb) sb.onclick=function(){ save(); alert('Alterações salvas neste dispositivo.'); };
+  if(sb) sb.onclick=function(){
+    set(shopRef, state.shop);
+    set(servicesRef, state.services);
+    set(galleryRef, state.gallery);
+    alert('Alterações salvas! Agora todos os clientes vão ver.');
+  };
 }
 
 function renderBookingModal(){
@@ -199,7 +228,6 @@ function renderAgenda(){
   var wd=d.getDay();
   var isOpen=state.shop.days.indexOf(wd)>=0;
 
-  // fileira de dias
   var daysHtml='';
   for(var i=0;i<7;i++){
     var dt=new Date(); dt.setDate(dt.getDate()+i);
@@ -208,7 +236,6 @@ function renderAgenda(){
     daysHtml+='<button class="day'+(off?' off':'')+'" data-day="'+k+'" aria-pressed="'+(k===selectedDay)+'"><span class="w">'+WDS[w]+'</span><span class="n">'+dt.getDate()+'</span></button>';
   }
 
-  // calendário do mês
   var y=calMonth.getFullYear(), mo=calMonth.getMonth();
   var first=new Date(y,mo,1);
   var startWeek=first.getDay();
@@ -307,6 +334,12 @@ function renderAjustes(){
       '<input data-f="min" type="number" value="'+esc(sv.min)+'" placeholder="Min">'+
       '<button class="x" data-del="'+i+'">×</button></div>';
   }).join('');
+
+  var takenKeys=Object.keys(state.taken||{}).filter(function(k){return state.taken[k]});
+  var takenList=takenKeys.length?takenKeys.map(function(k){
+    return '<div class="svcrow"><span>'+esc(k.replace('_',' '))+'</span><button class="x" data-freetaken="'+esc(k)+'">Liberar</button></div>';
+  }).join(''):'<p class="small">Nenhum horário ocupado.</p>';
+
   return '<section><h2>Ajustes</h2>'+
     '<div class="card"><h3>Dados da barbearia</h3>'+
     '<div class="field"><label>Nome</label><input id="f-name" value="'+esc(s.name)+'"></div>'+
@@ -327,7 +360,8 @@ function renderAjustes(){
     '<div class="card"><h3>Galeria</h3>'+
     '<div class="field"><label>Adicionar foto (URL)</label><input id="f-photo" placeholder="https://..."></div>'+
     '<button class="btn alt" id="addphoto">+ Adicionar foto</button>'+
-    '<p class="small">As fotos ficam salvas apenas neste dispositivo.</p></div>'+
+    '<p class="small">As fotos ficam salvas no banco e aparecem para todos.</p></div>'+
+    '<div class="card"><h3>Horários ocupados</h3>'+takenList+'</div>'+
     '</section>';
 }
 
@@ -350,7 +384,7 @@ function bindAjustes(){
       if(!cb.checked && idx>=0) state.shop.days.splice(idx,1);
     };
   });
-  document.querySelectorAll('.svcrow').forEach(function(row){
+  document.querySelectorAll('.svcrow[data-i]').forEach(function(row){
     var i=+row.getAttribute('data-i');
     row.querySelectorAll('input').forEach(function(inp){
       inp.oninput=function(){
@@ -369,74 +403,4 @@ function bindAjustes(){
     if(url){ state.gallery.push(url); render(); bindAjustes(); }
   };
   document.querySelectorAll('[data-rm]').forEach(function(b){
-    b.onclick=function(){ state.gallery.splice(+b.getAttribute('data-rm'),1); render(); };
-  });
-}
-
-function bindGlobal(){
-  // calendário
-  var prev=document.getElementById('cal-prev');
-  if(prev) prev.onclick=function(){ calMonth.setMonth(calMonth.getMonth()-1); render(); };
-  var next=document.getElementById('cal-next');
-  if(next) next.onclick=function(){ calMonth.setMonth(calMonth.getMonth()+1); render(); };
-  document.querySelectorAll('.cd').forEach(function(b){
-    b.onclick=function(){
-      var k=b.getAttribute('data-day');
-      selectedDay=k;
-      var dd=new Date(k+'T00:00:00');
-      calMonth=new Date(dd.getFullYear(),dd.getMonth(),1);
-      bookingModal=null; render();
-    };
-  });
-  // fileira de dias
-  document.querySelectorAll('.day').forEach(function(b){
-    b.onclick=function(){
-      selectedDay=b.getAttribute('data-day');
-      var dd=new Date(selectedDay+'T00:00:00');
-      calMonth=new Date(dd.getFullYear(),dd.getMonth(),1);
-      bookingModal=null; render();
-    };
-  });
-  // horários
-  document.querySelectorAll('.slot:not(.taken)').forEach(function(b){
-    b.onclick=function(){
-      var t=b.getAttribute('data-slot');
-      bookingModal={day:selectedDay,time:t};
-      render();
-    };
-  });
-  // modal
-  var modal=document.getElementById('bookingModal');
-  if(modal){
-    var cancel=document.getElementById('bk-cancel');
-    if(cancel) cancel.onclick=function(){ bookingModal=null; render(); };
-    var send=document.getElementById('bk-send');
-    if(send) send.onclick=function(){
-      var name=document.getElementById('bk-name').value.trim();
-      var svcId=document.getElementById('bk-service').value;
-      if(!name){ alert('Digite seu nome.'); return; }
-      var svc=state.services.filter(function(s){return s.id===svcId})[0]||{name:'Serviço'};
-      var wa=state.shop.whatsapp.replace(/\D/g,'');
-      var d=new Date(bookingModal.day+'T00:00:00');
-      var dataStr=d.getDate()+' de '+MO[d.getMonth()]+' de '+d.getFullYear();
-      var msg='Olá! Meu nome é '+name+'. Gostaria de agendar '+svc.name+' no dia '+dataStr+' às '+bookingModal.time+'.';
-      window.open('https://wa.me/'+wa+'?text='+encodeURIComponent(msg),'_blank');
-      bookingModal=null;
-      render();
-    };
-  }
-}
-
-var _render=render;
-render=function(){ _render(); bindGlobal(); bindAjustes(); };
-render();
-
-window.addEventListener('hashchange',function(){
-  isEdit = location.hash === '#ajustes';
-  currentTab = isEdit ? 'ajustes' : 'agenda';
-  render();
-});
-})();
-</script>
-</body>
-</html>
+    b.onclick=function(){ state.gallery.splice(+b.getAttribute('data-rm
