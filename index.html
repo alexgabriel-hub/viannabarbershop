@@ -421,9 +421,6 @@ function bindAjustes(){
       })
       .catch(function(){ alert('Erro ao enviar a foto.'); });
   };
-  document.querySelectorAll('[data-rm]').forEach(function(b){
-    b.onclick=function(){ state.gallery.splice(+b.getAttribute('data-rm'),1); set(galleryRef,state.gallery); render(); };
-  });
   document.querySelectorAll('[data-freetaken]').forEach(function(b){
     b.onclick=function(){
       const k=b.getAttribute('data-freetaken');
@@ -482,6 +479,15 @@ function bindGlobal(){
       render();
     };
   }
+  // botão remover da aba Galeria do topo
+  document.querySelectorAll('[data-rm]').forEach(function(b){
+    b.onclick=function(){
+      var idx=+b.getAttribute('data-rm');
+      state.gallery.splice(idx,1);
+      set(galleryRef, state.gallery);
+      render();
+    };
+  });
 }
 
 var _render=render;
