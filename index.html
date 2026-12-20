@@ -92,7 +92,7 @@ h2{font-family:var(--font-display);font-weight:700;font-size:1.7rem;text-transfo
 <div id="root"></div>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, onValue, set, update, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { getDatabase, ref, onValue, set, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDExSK6IiK5p8qR-A9h0qBE1NNVLZWx674",
@@ -138,7 +138,6 @@ var DEFAULTS={
 };
 
 let state = JSON.parse(JSON.stringify(DEFAULTS));
-let loaded = false;
 
 const shopRef = ref(db,'shop');
 const servicesRef = ref(db,'services');
@@ -148,7 +147,7 @@ const takenRef = ref(db,'taken');
 onValue(shopRef, snap=>{
   const v=snap.val();
   if(v) state.shop=Object.assign({},DEFAULTS.shop,v);
-  loaded=true; render();
+  render();
 });
 onValue(servicesRef, snap=>{
   const v=snap.val();
@@ -358,9 +357,10 @@ function renderAjustes(){
     '<div class="card"><h3>Serviços e preços</h3>'+svcRows+
     '<button class="btn alt" id="addsvc">+ Adicionar serviço</button></div>'+
     '<div class="card"><h3>Galeria</h3>'+
-    '<div class="field"><label>Adicionar foto (URL)</label><input id="f-photo" placeholder="https://..."></div>'+
-    '<button class="btn alt" id="addphoto">+ Adicionar foto</button>'+
-    '<p class="small">As fotos ficam salvas no banco e aparecem para todos.</p></div>'+
+    '<div class="field"><label>Escolher foto do celular</label><input id="f-file" type="file" accept="image/*"></div>'+
+    '<div class="field"><label>Ou colar link da foto</label><input id="f-photo" placeholder="https://..."></div>'+
+    '<button class="btn alt" id="addphoto">+ Adicionar foto pelo link</button>'+
+    '<p class="small">As fotos sobem para a nuvem e aparecem para todos os clientes.</p></div>'+
     '<div class="card"><h3>Horários ocupados</h3>'+takenList+'</div>'+
     '</section>';
 }
@@ -402,8 +402,27 @@ function bindAjustes(){
     var url=document.getElementById('f-photo').value.trim();
     if(url){ state.gallery.push(url); render(); bindAjustes(); }
   };
+  document.getElementById('f-file').onchange=function(e){
+    var file=e.target.files[0];
+    if(!file) return;
+    var fd=new FormData();
+    fd.append('file',file);
+    fd.append('upload_preset','vianna_fotos');
+    fetch('https://api.cloudinary.com/v1_1/wffn0mqc/image/upload',{method:'POST',body:fd})
+      .then(function(r){return r.json()})
+      .then(function(data){
+        if(data.secure_url){
+          state.gallery.push(data.secure_url);
+          set(galleryRef, state.gallery);
+          render();
+        } else {
+          alert('Erro ao enviar a foto.');
+        }
+      })
+      .catch(function(){ alert('Erro ao enviar a foto.'); });
+  };
   document.querySelectorAll('[data-rm]').forEach(function(b){
-    b.onclick=function(){ state.gallery.splice(+b.getAttribute('data-rm'),1); render(); };
+    b.onclick=function(){ state.gallery.splice(+b.getAttribute('data-rm'),1); set(galleryRef,state.gallery); render(); };
   });
   document.querySelectorAll('[data-freetaken]').forEach(function(b){
     b.onclick=function(){
